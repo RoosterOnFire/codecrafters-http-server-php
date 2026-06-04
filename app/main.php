@@ -17,12 +17,15 @@ socket_listen($serverSocket);
 $clientSocket = socket_accept($serverSocket);
 
 // TODO how do i get path?
+$request = socket_read($clientSocket, 1024);
 
-// handle happy path
-// socket_write($clientSocket, "HTTP/1.1 200 OK\r\n\r\n");
-
-// handle other paths
-// TODO
+$parsedRows = explode("\r\n", $request);
+[$methodWithPath, $restParsedRows] = $parsedRows;
+if ($methodWithPath === "GET / HTTP/1.1") {
+    socket_write($clientSocket, "HTTP/1.1 200 OK\r\n\r\n");
+} else {
+    socket_write($clientSocket, "HTTP/1.1 404 Not Found\r\n\r\n");
+}
 
 socket_close($clientSocket);
 socket_close($serverSocket);
