@@ -15,7 +15,14 @@ socket_bind($serverSocket, "localhost", 4221);
 socket_listen($serverSocket);
 
 $clientSocket = socket_accept($serverSocket);
-socket_write($clientSocket, "HTTP/1.1 200 OK\r\n\r\n");
-socket_close($clientSocket);
 
+// TODO how do i get path?
+
+// handle happy path
+// socket_write($clientSocket, "HTTP/1.1 200 OK\r\n\r\n");
+
+// handle other paths
+// TODO
+
+socket_close($clientSocket);
 socket_close($serverSocket);
