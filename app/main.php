@@ -16,15 +16,31 @@ socket_listen($serverSocket);
 
 $clientSocket = socket_accept($serverSocket);
 
-// TODO how do i get path?
 $request = socket_read($clientSocket, 1024);
 
-$parsedRows = explode("\r\n", $request);
-[$methodWithPath, $restParsedRows] = $parsedRows;
-if ($methodWithPath === "GET / HTTP/1.1") {
-    socket_write($clientSocket, "HTTP/1.1 200 OK\r\n\r\n");
-} else {
+[$target, $restParsedRows] = explode("\r\n", $request);
+
+preg_match('/^(GET(?= )) (\/|(\/echo\/)(.+))(?= ) (HTTP\/1\.1)$/', $target, $output_array);
+
+fwrite(STDERR, print_r($output_array, true) . "\n");
+
+if ($output_array === null || count($output_array) <= 0) {
     socket_write($clientSocket, "HTTP/1.1 404 Not Found\r\n\r\n");
+} else {
+    $path = $output_array[3];
+    switch ($path) {
+        case "/echo/":
+            $echoInput = $output_array[4];
+            $echoInputLength = strlen($echoInput);
+            socket_write(
+                $clientSocket,
+                "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {$echoInputLength}\r\n\r\n{$echoInput}"
+            );
+            break;
+        default:
+            socket_write($clientSocket, "HTTP/1.1 200 OK\r\n\r\n");
+            break;
+    }
 }
 
 socket_close($clientSocket);

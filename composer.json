@@ -1,0 +1,15 @@
+{
+    "name": "rooster/codecrafters-http-server-php",
+    "autoload": {
+        "psr-4": {
+            "Rooster\\CodecraftersHttpServerPhp\\": "src/"
+        }
+    },
+    "authors": [
+        {
+            "name": "RoosterOnFire",
+            "email": "mrtnkukli@gmail.com"
+        }
+    ],
+    "require": {}
+}
