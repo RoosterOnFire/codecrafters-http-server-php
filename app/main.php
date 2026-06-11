@@ -56,6 +56,10 @@ if ($method === 'GET' && str_starts_with($path, '/echo/') && $protocolVersion ==
     $output .= $headerUserAgent;
 
     socket_write($clientSocket, $output);
+} elseif ($method === "GET" && $path === "/") {
+    $output = "HTTP/1.1 200 OK\r\n\r\n";
+
+    socket_write($clientSocket, $output);
 } else {
     fwrite(STDERR, "Handle Internal Server Error\n");
 
