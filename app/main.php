@@ -59,7 +59,7 @@ if ($method === 'GET' && str_starts_with($path, '/echo/') && $protocolVersion ==
 } else {
     fwrite(STDERR, "Handle Internal Server Error\n");
 
-    $output = "HTTP/1.1 404 Not found\r\n\r\n";
+    $output = "HTTP/1.1 404 Not Found\r\n\r\n";
 
     socket_write($clientSocket, $output);
 }
