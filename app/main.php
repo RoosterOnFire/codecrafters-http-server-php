@@ -18,30 +18,54 @@ $clientSocket = socket_accept($serverSocket);
 
 $request = socket_read($clientSocket, 1024);
 
-[$target, $restParsedRows] = explode("\r\n", $request);
+[$headers, $body] = explode("\r\n\r\n", $request, 2);
 
-preg_match('/^(GET(?= )) (\/|(\/echo\/)(.+))(?= ) (HTTP\/1\.1)$/', $target, $output_array);
-
-fwrite(STDERR, print_r($output_array, true) . "\n");
-
-if ($output_array === null || count($output_array) <= 0) {
+if ($headers === null || strlen($headers) <= 0) {
     socket_write($clientSocket, "HTTP/1.1 404 Not Found\r\n\r\n");
-} else {
-    $path = $output_array[3];
-    switch ($path) {
-        case "/echo/":
-            $echoInput = $output_array[4];
-            $echoInputLength = strlen($echoInput);
-            socket_write(
-                $clientSocket,
-                "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {$echoInputLength}\r\n\r\n{$echoInput}"
-            );
-            break;
-        default:
-            socket_write($clientSocket, "HTTP/1.1 200 OK\r\n\r\n");
-            break;
+    socket_close($clientSocket);
+    socket_close($serverSocket);
+}
+
+[$requestLine, $headers] = explode("\r\n", $headers, 2);
+[$method, $path, $protocolVersion] = explode(' ', $requestLine, 3);
+
+if ($method === 'GET' && str_starts_with($path, '/echo/') && $protocolVersion === "HTTP/1.1") {
+    fwrite(STDERR, "Handle /echo\n");
+
+    $echoInput = substr($path, 6);
+    $echoInputLength = strlen($echoInput);
+    $output = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {$echoInputLength}\r\n\r\n{$echoInput}";
+
+    socket_write($clientSocket, $output);
+} elseif ($method === 'GET' && $path === '/user-agent') {
+    fwrite(STDERR, "Handle /user-agent\n");
+
+    $headersArr = explode("\r\n", $headers);
+    $headerUserAgent = null;
+    foreach ($headersArr as $header) {
+        $temp = explode(": ", $header, 2);
+        if (strtoupper($temp[0]) === 'USER-AGENT') {
+            $headerUserAgent = $temp[1];
+        }
     }
+    $headerUserAgentLength = strlen($headerUserAgent);
+
+    $output = "HTTP/1.1 200 OK\r\n";
+    $output .= "Content-Type: text/plain\r\n";
+    $output .= "Content-Length: {$headerUserAgentLength}\r\n\r\n";
+    $output .= $headerUserAgent;
+
+    socket_write($clientSocket, $output);
+} else {
+    fwrite(STDERR, "Handle Internal Server Error\n");
+
+    $output = "HTTP/1.1 500 Internal Server Error\r\n";
+    $output .= "\r\n";
+
+    socket_write($clientSocket, $output);
 }
 
 socket_close($clientSocket);
 socket_close($serverSocket);
+
+fwrite(STDERR, "\nDONE\n");
