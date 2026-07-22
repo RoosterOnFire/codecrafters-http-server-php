@@ -1,5 +1,7 @@
 <?php
 
+pcntl_async_signals(true);
+
 error_reporting(E_ALL);
 
 // You can use print statements as follows for debugging, they'll be visible when running tests.
@@ -14,61 +16,87 @@ socket_set_option($serverSocket, SOL_SOCKET, SO_REUSEADDR, 1);
 socket_bind($serverSocket, "localhost", 4221);
 socket_listen($serverSocket);
 
-$clientSocket = socket_accept($serverSocket);
+pcntl_signal(SIGCHLD, SIG_IGN);
 
-$request = socket_read($clientSocket, 1024);
-
-[$headers, $body] = explode("\r\n\r\n", $request, 2);
-
-if ($headers === null || strlen($headers) <= 0) {
-    socket_write($clientSocket, "HTTP/1.1 404 Not Found\r\n\r\n");
-    socket_close($clientSocket);
+register_shutdown_function(function () use ($serverSocket) {
     socket_close($serverSocket);
-}
+    fwrite(STDERR, "\nDONE\n");
+});
 
-[$requestLine, $headers] = explode("\r\n", $headers, 2);
-[$method, $path, $protocolVersion] = explode(' ', $requestLine, 3);
+function handleConnection($clientSocket): void
+{
+    $request = socket_read($clientSocket, 1024);
 
-if ($method === 'GET' && str_starts_with($path, '/echo/') && $protocolVersion === "HTTP/1.1") {
-    fwrite(STDERR, "Handle /echo\n");
+    [$headers, $body] = explode("\r\n\r\n", $request, 2);
 
-    $echoInput = substr($path, 6);
-    $echoInputLength = strlen($echoInput);
-    $output = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {$echoInputLength}\r\n\r\n{$echoInput}";
-
-    socket_write($clientSocket, $output);
-} elseif ($method === 'GET' && $path === '/user-agent') {
-    fwrite(STDERR, "Handle /user-agent\n");
-
-    $headersArr = explode("\r\n", $headers);
-    $headerUserAgent = null;
-    foreach ($headersArr as $header) {
-        $temp = explode(": ", $header, 2);
-        if (strtoupper($temp[0]) === 'USER-AGENT') {
-            $headerUserAgent = $temp[1];
-        }
+    if ($headers === null || strlen($headers) <= 0) {
+        socket_write($clientSocket, "HTTP/1.1 404 Not Found\r\n\r\n");
+        socket_close($clientSocket);
+        return;
     }
-    $headerUserAgentLength = strlen($headerUserAgent);
 
-    $output = "HTTP/1.1 200 OK\r\n";
-    $output .= "Content-Type: text/plain\r\n";
-    $output .= "Content-Length: {$headerUserAgentLength}\r\n\r\n";
-    $output .= $headerUserAgent;
+    [$requestLine, $headers] = explode("\r\n", $headers, 2);
+    [$method, $path, $protocolVersion] = explode(' ', $requestLine, 3);
 
-    socket_write($clientSocket, $output);
-} elseif ($method === "GET" && $path === "/") {
-    $output = "HTTP/1.1 200 OK\r\n\r\n";
+    if ($method === 'GET' && str_starts_with($path, '/echo/') && $protocolVersion === "HTTP/1.1") {
+        fwrite(STDERR, "Handle /echo\n");
 
-    socket_write($clientSocket, $output);
-} else {
-    fwrite(STDERR, "Handle Internal Server Error\n");
+        $echoInput = substr($path, 6);
+        $echoInputLength = strlen($echoInput);
+        $output = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {$echoInputLength}\r\n\r\n{$echoInput}";
 
-    $output = "HTTP/1.1 404 Not Found\r\n\r\n";
+        socket_write($clientSocket, $output);
+    } elseif ($method === 'GET' && $path === '/user-agent') {
+        fwrite(STDERR, "Handle /user-agent\n");
 
-    socket_write($clientSocket, $output);
+        $headersArr = explode("\r\n", $headers);
+        $headerUserAgent = null;
+        foreach ($headersArr as $header) {
+            $temp = explode(": ", $header, 2);
+            if (strtoupper($temp[0]) === 'USER-AGENT') {
+                $headerUserAgent = $temp[1];
+            }
+        }
+        $headerUserAgentLength = strlen($headerUserAgent);
+
+        $output = "HTTP/1.1 200 OK\r\n";
+        $output .= "Content-Type: text/plain\r\n";
+        $output .= "Content-Length: {$headerUserAgentLength}\r\n\r\n";
+        $output .= $headerUserAgent;
+
+        socket_write($clientSocket, $output);
+    } elseif ($method === "GET" && $path === "/") {
+        fwrite(STDERR, "Handle /\n");
+
+        $output = "HTTP/1.1 200 OK\r\n\r\n";
+
+        socket_write($clientSocket, $output);
+    } else {
+        fwrite(STDERR, "Handle Internal Server Error\n");
+
+        $output = "HTTP/1.1 404 Not Found\r\n\r\n";
+
+        socket_write($clientSocket, $output);
+    }
+
+    socket_close($clientSocket);
 }
 
-socket_close($clientSocket);
-socket_close($serverSocket);
+while (true) {
+    $clientSocket = socket_accept($serverSocket);
 
-fwrite(STDERR, "\nDONE\n");
+    $pid = pcntl_fork();
+
+    if ($pid === -1) {
+        fwrite(STDERR, "fork failed\n");
+        socket_close($clientSocket);
+        continue;
+    }
+
+    if ($pid === 0) {
+        handleConnection($clientSocket);
+        exit(0);
+    }
+
+    socket_close($clientSocket);
+}
