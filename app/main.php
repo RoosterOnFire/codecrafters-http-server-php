@@ -20,14 +20,13 @@ pcntl_signal(SIGCHLD, SIG_IGN);
 
 register_shutdown_function(function () use ($serverSocket) {
     socket_close($serverSocket);
-    fwrite(STDERR, "\nDONE\n");
 });
 
 function handleConnection(Socket $clientSocket, $directory): void
 {
     $request = socket_read($clientSocket, 1024);
 
-    [$headers] = explode("\r\n\r\n", $request, 2);
+    [$headers, $body] = array_pad(explode("\r\n\r\n", $request, 2), 2, '');
 
     if ($headers === null || strlen($headers) <= 0) {
         socket_write($clientSocket, "HTTP/1.1 404 Not Found\r\n\r\n");
@@ -37,34 +36,43 @@ function handleConnection(Socket $clientSocket, $directory): void
 
     [$requestLine, $headers] = explode("\r\n", $headers, 2);
     fwrite(STDERR, $requestLine . "\n");
-    [$method, $path, $protocolVersion] = explode(' ', $requestLine, 3);
 
-    // fwrite(STDERR, "method:$method - path:$path - protocolVersion:$protocolVersion\n");
+    [$method, $path, $protocolVersion] = explode(' ', $requestLine, 3);
+    // fwrite(STDERR, "method:$method | path:$path | protocolVersion:$protocolVersion\n");
+
+    $headersArr = explode("\r\n", $headers);
+    $headersArr = array_reduce(
+        $headersArr,
+        function ($carry, $item) {
+            [$key, $value] = explode(": ", $item, 2);
+
+            $carry[$key] = $value;
+
+            return $carry;
+        },
+        []
+    );
 
     if ($method === 'GET' && str_starts_with($path, '/echo/') && $protocolVersion === "HTTP/1.1") {
         fwrite(STDERR, "Handle /echo\n");
 
         $echoInput = substr($path, 6);
         $echoInputLength = strlen($echoInput);
-        $output = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {$echoInputLength}\r\n\r\n{$echoInput}";
 
-        socket_write($clientSocket, $output);
+        socket_write($clientSocket, "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {$echoInputLength}\r\n\r\n{$echoInput}");
     } elseif ($method === 'GET' && $path === '/user-agent') {
         fwrite(STDERR, "Handle /user-agent\n");
 
-        $headersArr = explode("\r\n", $headers);
         $headerUserAgent = null;
-        foreach ($headersArr as $header) {
-            $temp = explode(": ", $header, 2);
-            if (strtoupper($temp[0]) === 'USER-AGENT') {
-                $headerUserAgent = $temp[1];
+        foreach ($headersArr as $headerKey => $headerValue) {
+            if (strtoupper($headerKey) === 'USER-AGENT') {
+                $headerUserAgent = $headerValue;
             }
         }
-        $headerUserAgentLength = strlen($headerUserAgent);
 
         $output = "HTTP/1.1 200 OK\r\n";
         $output .= "Content-Type: text/plain\r\n";
-        $output .= "Content-Length: {$headerUserAgentLength}\r\n\r\n";
+        $output .= "Content-Length: " . strlen($headerUserAgent) . "\r\n\r\n";
         $output .= $headerUserAgent;
 
         socket_write($clientSocket, $output);
@@ -77,7 +85,8 @@ function handleConnection(Socket $clientSocket, $directory): void
         $output = "HTTP/1.1 404 Not Found\r\n\r\n";
 
         if (file_exists($filePath)) {
-            $fileContent = file_get_contents("$directory/$fileName");
+            $fileContent = file_get_contents($filePath);
+
             $fileContentLength = strlen($fileContent);
 
             $output = "HTTP/1.1 200 OK\r\n";
@@ -90,15 +99,37 @@ function handleConnection(Socket $clientSocket, $directory): void
     } elseif ($method === "GET" && $path === "/") {
         fwrite(STDERR, "Handle /\n");
 
-        $output = "HTTP/1.1 200 OK\r\n\r\n";
+        socket_write($clientSocket, "HTTP/1.1 200 OK\r\n\r\n");
+    } elseif ($method === "POST" && str_starts_with($path, "/files/")) {
+        fwrite(STDERR, "Handle /files/\n");
 
-        socket_write($clientSocket, $output);
+        $contentType = null;
+        $contentLength = null;
+        foreach ($headersArr as $headerKey => $headerValue) {
+            if ($headerKey === 'Content-Type') {
+                $contentType = $headerValue;
+            } elseif ($headerKey === 'Content-Length') {
+                $contentLength = $headerValue;
+            }
+        }
+
+        if ($contentType != 'application/octet-stream' || $directory === null) {
+            $output = "HTTP/1.1 404 Not Found\r\n\r\n";
+
+            socket_write($clientSocket, $output);
+        } else {
+            $fileUpdated = file_put_contents($directory.substr($path, 7), $body);
+
+            if ($fileUpdated === false) {
+                socket_write($clientSocket, "HTTP/1.1 404 Not Found\r\n\r\n");
+            } else {
+                socket_write($clientSocket, "HTTP/1.1 201 Created\r\n\r\n");
+            }
+        }
     } else {
-        fwrite(STDERR, "Handle Internal Server Error\n");
+        fwrite(STDERR, "Handle Not Found\n");
 
-        $output = "HTTP/1.1 404 Not Found\r\n\r\n";
-
-        socket_write($clientSocket, $output);
+        socket_write($clientSocket, "HTTP/1.1 404 Not Found\r\n\r\n");
     }
 
     socket_close($clientSocket);
